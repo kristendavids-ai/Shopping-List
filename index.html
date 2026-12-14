@@ -392,15 +392,17 @@ Numbers are plain numbers (grams for protein/carbs/fat), no units, no ranges.`;
   }
 }
 const METRIC_RULES = `Metric rules (apply to every quantity and temperature):
-- Solids and dry ingredients by weight in g (or kg from 1000 g), including spoon amounts of spices, herbs, flour, sugar, cheese and butter: "1 1/2 tsp garlic powder" becomes "4 g garlic powder", "2 tbsp unsalted butter" becomes "28 g unsalted butter", "2/3 cup Parmesan cheese, shredded" becomes "60 g Parmesan cheese, shredded", "1.5 lb chicken breast" becomes "680 g chicken breast".
-- Liquids (milk, cream, stock, water, oil, vinegar, sauces) by volume in ml (or l from 1000 ml): "1 1/4 cup heavy cream" becomes "300 ml heavy cream", "1 tbsp avocado oil" becomes "15 ml avocado oil".
-- No cups, tablespoons, teaspoons, ounces, pounds, pints or quarts may remain.
+- Small amounts stay in teaspoons and tablespoons: any amount of 4 tbsp or less, whatever the ingredient, is written as tsp or tbsp exactly as in the original ("1 1/2 tsp garlic powder", "2 tbsp unsalted butter", "1 tbsp avocado oil" stay as they are). Write "teaspoon(s)" as "tsp" and "tablespoon(s)" as "tbsp".
+- Larger spoon amounts (over 4 tbsp) are converted like the rules below.
+- Solids and dry ingredients by weight in g (or kg from 1000 g): "2/3 cup Parmesan cheese, shredded" becomes "60 g Parmesan cheese, shredded", "1.5 lb chicken breast" becomes "680 g chicken breast", "1 stick butter" becomes "115 g butter".
+- Liquids (milk, cream, stock, water, oil, vinegar, sauces) by volume in ml (or l from 1000 ml): "1 1/4 cup heavy cream" becomes "300 ml heavy cream".
+- No cups, ounces, pounds, pints, quarts or sticks may remain.
 - Round sensibly: under 10 g/ml to the nearest 1 (or 0.5 for very small amounts); 10 to 100 to the nearest 5; above 100 to the nearest 10 (meat and fish packs to the nearest 5).
 - Counts stay counts ("1 shallot", "6 garlic cloves"). "Salt and pepper to taste" and lines without an amount stay as they are.
 - Temperatures in °C (fan ovens included if stated), pan and dish sizes in cm.
 - Keep everything else in the line (ingredient name, preparation notes) word for word.`;
 // Spots cups, spoons, ounces, pounds, pints, quarts, inches and °F in ingredient lines and steps.
-const IMPERIAL = /(\bcups?\b|\btbsps?\b|\btablespoons?\b|\btsps?\b|\bteaspoons?\b|\boz\b|\bounces?\b|\blbs?\b|\bpounds?\b|\bpints?\b|\bquarts?\b|\bgallons?\b|\bsticks? of butter\b|\d\s*(?:inch(?:es)?|in\.|")(?=\s|$|\W)|\d\s*°\s*F\b|\d\s*F\b(?!\w)|\bfahrenheit\b)/i;
+const IMPERIAL = /(\bcups?\b|\boz\b|\bounces?\b|\blbs?\b|\bpounds?\b|\bpints?\b|\bquarts?\b|\bgallons?\b|\bsticks? of butter\b|\d\s*(?:inch(?:es)?|in\.|")(?=\s|$|\W)|\d\s*°\s*F\b|\d\s*F\b(?!\w)|\bfahrenheit\b)/i;
 const isImperial = r => [...(r.ingredients || []), ...(r.steps || [])].some(l => IMPERIAL.test(String(l)));
 const converting = new Set();
 async function convertMetric(id) {
@@ -810,7 +812,7 @@ function limitsSheet() {
 function macroPanel(r) {
   const n = realIngs(r).length; if (!n) return '';
   if (converting.has(r.id)) return `<section class="macros"><div class="hd"><b>Converting to metric…</b><span class="muted" style="font-size:13px">Then the macros are worked out</span></div></section>`;
-  const imp = isImperial(r) && sample && !sampleOff ? `<section class="macros"><div class="hd"><b>Not metric yet</b></div><p class="muted" style="margin:0;font-size:13.5px">This recipe still uses cups, spoons, ounces or °F.</p><button class="btn full" data-act="metric">Convert to metric</button></section>` : '';
+  const imp = isImperial(r) && sample && !sampleOff ? `<section class="macros"><div class="hd"><b>Not metric yet</b></div><p class="muted" style="margin:0;font-size:13.5px">This recipe still uses cups, ounces, pounds or °F.</p><button class="btn full" data-act="metric">Convert to metric</button></section>` : '';
   if (calcing.has(r.id)) return `<section class="macros"><div class="hd"><b>Working out macros…</b><span class="muted" style="font-size:13px">Claude is reading ${n} ingredients</span></div></section>`;
   if (!r.macros) return `${imp}<section class="macros"><div class="hd"><b>Macros</b></div>
     <p class="muted" style="margin:0;font-size:13.5px">${sample && !sampleOff ? 'Not worked out yet.' : 'Calories and macros are worked out by Claude, which isn’t available in this view.'}</p>
@@ -871,7 +873,7 @@ function recipeSheet(r) {
     <label>Name<input class="field" id="rf-title" name="title" required value="${esc(r.title || '')}" placeholder="e.g. Sunday shakshuka"></label>
     <div class="grid2"><label>Minutes<input class="field" id="rf-time" name="time" inputmode="numeric" value="${esc(r.time || '')}"></label><label>Serves<input class="field" id="rf-serves" name="serves" inputmode="numeric" value="${esc(r.serves || '')}"></label></div>
     <label>Tag<input class="field" id="rf-tag" name="tag" value="${esc(r.tag || '')}" placeholder="Weeknight, Brunch, Date night…" list="rf-tags"><datalist id="rf-tags">${[...new Set(S.recipes.map(x => x.tag).filter(Boolean))].map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
-    <label>Ingredients, one per line<textarea class="field" id="rf-ing" name="ingredients" placeholder="30 ml olive oil&#10;1 onion&#10;400 g chopped tomatoes">${esc((r.ingredients||[]).join('\n'))}</textarea></label>
+    <label>Ingredients, one per line<textarea class="field" id="rf-ing" name="ingredients" placeholder="2 tbsp olive oil&#10;1 onion&#10;400 g chopped tomatoes">${esc((r.ingredients||[]).join('\n'))}</textarea></label>
     <label>Method, one step per line<textarea class="field" id="rf-steps" name="steps">${esc((r.steps||[]).join('\n'))}</textarea></label>
     <label>Notes<input class="field" id="rf-notes" name="notes" value="${esc(r.notes || '')}" placeholder="Where it’s from, tweaks you like"></label>
     <label>Card colour<span class="swatches">${COLORS.map(c => `<button type="button" class="sw c-${c}" data-act="pick-color" data-v="${c}" aria-label="${c}" aria-pressed="${(r.color || hashColor(r.title || 'x')) === c}"></button>`).join('')}</span><input type="hidden" name="color" id="rf-color" value="${esc(r.color || '')}"></label>
