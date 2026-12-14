@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Our Nest</title>
-<meta name="claude:search" content="A shared home app for a couple: a shopping list sorted by aisle, a recipe book, a furniture moodboard and a joint-account budget. Recipes can be read from screenshots, and each one gets its calories, protein, carbs and fat per serving worked out. Cream background with colourful stacked wallet-style cards and a black pill navigation bar. Also a meal planner, macro tracker and household budget tool.">
+<meta name="claude:search" content="A shared home app for a couple: a shopping list sorted by aisle, a recipe book, a furniture moodboard and a joint-account budget. Recipes can be read from screenshots, and each one gets its calories, protein, carbs and fat per serving worked out. A macro tracker sets daily calorie and macro targets and logs servings and other food by meal, with a 7-day chart. Cream background with colourful stacked wallet-style cards and a black pill navigation bar. Also a meal planner, macro tracker and household budget tool.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* Layout: cream phone column; orange balance card with red circles; outlined tiles; colour cards overlap like a wallet and expand in place; black pill nav */
@@ -194,6 +194,30 @@ textarea.field{resize:vertical;min-height:100px;line-height:1.5}
 .shot-msg{font-size:13px;color:var(--ink);background:var(--chip);border-radius:12px;padding:10px 12px}
 .shot-msg:empty{display:none}
 
+/* macro tracker */
+.daynav{display:flex;align-items:center;gap:10px}
+.daynav b{flex:1;text-align:center;font-size:15px}
+.daynav .circle-btn:disabled{opacity:.3;cursor:default}
+.mday{background:var(--blue);color:var(--on-card);border-radius:24px;padding:18px 20px 20px;display:flex;flex-direction:column;gap:16px}
+.mday .lbl{color:var(--on-card);font-size:13px}
+.mday .big small{font-size:17px;letter-spacing:-.01em;opacity:.7;margin-left:6px}
+.mday .meter{height:8px;background:rgba(17,17,17,.14)}
+.mday .meter i{background:var(--card-solid)}
+.mday .meter i.over{background:var(--red)}
+.mrows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.mrows div{display:flex;flex-direction:column;gap:6px}
+.mrows b{font-size:17px;letter-spacing:-.015em;font-variant-numeric:tabular-nums}
+.mrows b small{font-size:12px;font-weight:500;color:var(--on-card-muted)}
+.mrows span.k{font-size:12px;color:var(--on-card-muted)}
+.mrows .meter{height:6px}
+.mrows .meter i{background:var(--card-solid)}
+.entry{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--card-line);width:100%}
+.entry .nm{flex:1;min-width:0;font-size:15.5px;font-weight:600;overflow-wrap:anywhere}
+.entry .nm small{display:block;font-size:12px;color:var(--on-card-muted);font-weight:400;margin-top:1px}
+.entry .kc{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.bcol.btn-col{cursor:pointer}
+.bcol .tgt{position:absolute;left:0;right:0;border-top:1.5px dashed var(--muted);pointer-events:none}
+
 /* moodboard */
 .mood{columns:2;column-gap:10px}
 .mtile{break-inside:avoid;margin-bottom:10px;border-radius:var(--r);overflow:hidden;color:var(--on-card);position:relative}
@@ -227,7 +251,7 @@ textarea.field{resize:vertical;min-height:100px;line-height:1.5}
 
 /* nav: black pill with grey active pill */
 .nav{position:fixed;left:0;right:0;bottom:0;padding:0 max(16px,env(safe-area-inset-right,0px)) calc(14px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));z-index:20;pointer-events:none}
-.nav-in{max-width:488px;margin:0 auto;background:var(--nav-bg);color:var(--nav-fg);border-radius:99px;padding:6px;display:grid;grid-template-columns:repeat(5,1fr);pointer-events:auto;box-shadow:0 10px 30px rgba(0,0,0,.18)}
+.nav-in{max-width:488px;margin:0 auto;background:var(--nav-bg);color:var(--nav-fg);border-radius:99px;padding:6px;display:grid;grid-template-columns:repeat(6,1fr);pointer-events:auto;box-shadow:0 10px 30px rgba(0,0,0,.18)}
 .nav button{height:50px;display:grid;place-items:center;color:var(--nav-fg)}
 .nav button span{width:100%;height:100%;border-radius:99px;display:grid;place-items:center;transition:background .2s}
 .nav button[aria-current="page"] span{background:var(--nav-active)}
@@ -262,10 +286,12 @@ const I = {
   heart:'<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   x:'<path d="M6 6l12 12M18 6 6 18"/>', down:'<path d="m6 9 6 6 6-6"/>',
   euro:'<path d="M17 6.5A6.5 6.5 0 1 0 17 17.5"/><path d="M4.5 10.5h9M4.5 13.5h9"/>',
-  clock:'<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>'
+  clock:'<circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3 2"/>',
+  macros:'<circle cx="12" cy="12" r="8"/><path d="M12 4v8l5.7 5.7"/>',
+  left:'<path d="m15 6-6 6 6 6"/>', right:'<path d="m9 6 6 6-6 6"/>'
 };
 const ic = (n, cls='') => `<svg class="svg ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
-const TABS = [['home','Home'],['list','Shopping list'],['recipes','Recipes'],['nest','Home & furniture'],['budget','Insights']];
+const TABS = [['home','Home'],['list','Shopping list'],['recipes','Recipes'],['macros','Macros'],['nest','Home & furniture'],['budget','Insights']];
 const COLORS = ['blue','yellow','mint','tan','orange','olive','khaki','silver','red'];
 const AISLES = [
   ['Produce','mint',/\b(apple|banana|avocado|lemon|lime|onion|shallot|garlic|tomato|potato|carrot|lettuce|spinach|rocket|arugula|herb|basil|cilantro|coriander|parsley|mint|pepper|chilli|chili|cucumber|berr|grape|orange|ginger|mushroom|zucchini|courgette|broccoli|kale|cabbage|celery|leek|squash|pumpkin|fruit|veg|salad|scallion|spring onion)/],
@@ -450,6 +476,45 @@ async function tidyRecipe(id) {
   r = find('recipes', id);
   if (r && realIngs(r).length && (!r.macros || macroStale(r))) await computeMacros(id);
 }
+/* ---------- macro log: private to each person ---------- */
+// Signed in, the log lives under data/users/<id>/, which only that person can read. Otherwise it stays on this device.
+const PKEY = 'our-nest-macros-v1';
+const MEALS = [['Breakfast','yellow'],['Lunch','mint'],['Dinner','orange'],['Snack','tan']];
+const MK = ['kcal','protein','carbs','fat'];
+let mlive = false;
+function loadMealsLocal() { try { const x = JSON.parse(localStorage.getItem(PKEY) || 'null'); if (x) { S.meals = x.meals || []; S.mtargets = x.targets || {}; } } catch {} }
+function saveMealsLocal() { try { localStorage.setItem(PKEY, JSON.stringify({meals: S.meals, targets: S.mtargets})); } catch {} }
+const mcol = () => db.collection('data/users/' + me);
+async function addMeal(data) {
+  data = {createdAt: Date.now(), ...data};
+  if (mlive) { try { await mcol().add(data); } catch (e) { toast(errMsg(e)); } return; }
+  S.meals.push({id: rid(), ...data}); saveMealsLocal(); render();
+}
+async function updMeal(id, patch) {
+  if (mlive) { try { await mcol().doc(id).update(patch); } catch (e) { toast(errMsg(e)); } return; }
+  const m = S.meals.find(x => x.id === id); if (m) Object.assign(m, patch); saveMealsLocal(); render();
+}
+async function delMeal(id) {
+  if (mlive) { try { await mcol().doc(id).delete(); } catch (e) { toast(errMsg(e)); } return; }
+  S.meals = S.meals.filter(x => x.id !== id); saveMealsLocal(); render();
+}
+async function saveTargets(t) {
+  if (mlive) { try { await db.doc('data/users/' + me + '/targets').set(t); } catch (e) { toast(errMsg(e)); } return; }
+  S.mtargets = t; saveMealsLocal(); render();
+}
+const targets = () => { const t = S.mtargets || {}; return {kcal: num(t.kcal), protein: num(t.protein), carbs: num(t.carbs), fat: num(t.fat)}; };
+function dayTotals(d) { const t = {kcal:0, protein:0, carbs:0, fat:0}; for (const m of S.meals) if (m.date === d) for (const k of MK) t[k] += num(m[k]); return t; }
+function shiftDay(d, n) { const x = parseD(d); x.setDate(x.getDate() + n); return iso(x); }
+const dayLabel = d => d === today() ? 'Today' : d === shiftDay(today(), -1) ? 'Yesterday' : parseD(d).toLocaleDateString('en-GB', {weekday:'long', day:'numeric', month:'long'});
+const n0 = v => Math.round(num(v)).toLocaleString('en-GB');
+const mealNow = () => { const h = new Date().getHours(); return h < 11 ? 'Breakfast' : h < 16 ? 'Lunch' : h >= 17 && h < 22 ? 'Dinner' : 'Snack'; };
+async function estimateFood(text) {
+  return sample.json(`Estimate the calories and macros for this food, as eaten: "${text.replace(/"/g, "'").slice(0, 400)}"
+Use standard reference nutrition data. If no amount is given, assume one typical single portion. Use metric for any amounts you mention.
+Reply with only JSON in this shape:
+{"name":"short tidy name","kcal":95,"protein":1.2,"carbs":25,"fat":0.3,"assumed":"1 medium banana (120 g)"}
+"assumed" says the portion you assumed, or "" if the amount was given.`, {cache: false});
+}
 async function readShots(files, existingTags) {
   const prompt = `${files.length > 1 ? 'These ' + files.length + ' images are screenshots of ONE recipe, in order; they may overlap or be cut off between screenshots' : 'This image is a screenshot of a recipe'} (for example a social media caption, a website or a cookbook page).
 Extract the recipe. Rules:
@@ -471,10 +536,10 @@ Reply with only JSON in this shape:
 }
 
 /* ---------- state ---------- */
-const S = {shop:[], recipes:[], furniture:[], spend:[], settings:{}};
+const S = {shop:[], recipes:[], furniture:[], spend:[], settings:{}, meals:[], mtargets:{}};
 const COLS = ['shop','recipes','furniture','spend'];
 let mode = 'loading', db = null, userApi = null, assets = null, me = null, people = {};
-const ui = { open:null, tab:'home', rtag:'All', rq:'', nestView:'board', room:'All', range:'week' };
+const ui = { day:null, open:null, tab:'home', rtag:'All', rq:'', nestView:'board', room:'All', range:'week' };
 try { const h = location.hash.slice(1); if (TABS.some(t=>t[0]===h)) ui.tab = h; } catch {}
 
 const limits = () => ({ groceries: num(S.settings.groceries ?? DEFAULTS.groceries) || DEFAULTS.groceries, home: num(S.settings.home ?? DEFAULTS.home) || DEFAULTS.home });
@@ -483,11 +548,11 @@ const limits = () => ({ groceries: num(S.settings.groceries ?? DEFAULTS.grocerie
 const LKEY = 'our-nest-local-v1';
 function goLocal() {
   if (mode === 'live') return;
-  mode = 'local';
-  try { const saved = JSON.parse(localStorage.getItem(LKEY) || 'null'); if (saved) Object.assign(S, saved); } catch {}
+  mode = 'local'; mlive = false; loadMealsLocal();
+  try { const saved = JSON.parse(localStorage.getItem(LKEY) || 'null'); if (saved) { delete saved.meals; delete saved.mtargets; Object.assign(S, saved); } } catch {}
   render();
 }
-function saveLocal() { try { localStorage.setItem(LKEY, JSON.stringify(S)); } catch {} }
+function saveLocal() { try { const {meals, mtargets, ...shared} = S; localStorage.setItem(LKEY, JSON.stringify(shared)); } catch {} }
 const errMsg = e => e && e.code === 'quota_exceeded' ? 'Storage is full. Delete a few old items and try again.'
   : e && e.code === 'invalid_argument' ? 'You have view-only access, so changes can’t be saved.'
   : 'That didn’t save. Check your connection and try again.';
@@ -591,6 +656,7 @@ function vHome() {
   <section class="sec">
     <div class="sec-head"><h2>Upcoming</h2><button class="pill-btn" data-go="budget">View all</button></div>
     <div class="tiles">
+      ${(() => { const T = targets(), tt = dayTotals(today()); return T.kcal || tt.kcal ? `<button class="tile" data-go="macros"><span class="hd"><span class="sqi">${ic('macros','sm')}</span><span><span class="amt">${n0(tt.kcal)} kcal</span><span class="sm">${T.kcal ? 'of ' + n0(T.kcal) + ' today' : 'eaten today'}</span></span></span><span><span class="nm">Macros</span>${T.kcal ? `<span class="meter" style="margin-top:8px"><i class="${tt.kcal > T.kcal ? 'over' : ''}" style="width:${pct(tt.kcal, T.kcal)}%"></i></span>` : ''}</span></button>` : ''; })()}
       <button class="tile" data-go="list"><span class="hd"><span class="sqi">${ic('list','sm')}</span><span><span class="amt">${money0(t.grocLeft)}</span><span class="sm">of ${money0(L.groceries)} left</span></span></span><span><span class="nm">Groceries</span><span class="meter" style="margin-top:8px"><i class="${t.grocLeft<0?'over':''}" style="width:${pct(t.groc, L.groceries)}%"></i></span></span></button>
       <button class="tile" data-go="nest"><span class="hd"><span class="sqi">${ic('nest','sm')}</span><span><span class="amt">${money0(t.homeLeft)}</span><span class="sm">of ${money0(L.home)} left</span></span></span><span><span class="nm">Home fund</span><span class="meter" style="margin-top:8px"><i class="${t.homeLeft<0?'over':''}" style="width:${pct(t.home, L.home)}%"></i></span></span></button>
       <button class="tile" data-go="list"><span class="hd"><span class="sqi">${ic('check','sm')}</span><span><span class="amt">${open.length} item${open.length===1?'':'s'}</span><span class="sm">${est ? 'about ' + money0(est) : 'to pick up'}</span></span></span><span class="nm">Shopping list</span></button>
@@ -665,6 +731,44 @@ function vRecipes() {
     }); }).join('')}</div>`
     : `<div class="empty"><b>No matches</b><span>Try another word or tag.</span></div>`}`
   : `<div class="empty"><b>Your recipe book is empty</b><span>Save the dishes you both like, typed in or read from a screenshot. Each recipe gets its calories and macros worked out, and can send its ingredients to the shopping list in one tap.</span><button class="btn" data-act="recipe-new">Add a recipe</button></div>`}`;
+}
+
+function vMacros() {
+  if (!ui.day) ui.day = today();
+  const d = ui.day, t = dayTotals(d), T = targets(), has = T.kcal > 0;
+  const entries = S.meals.filter(m => m.date === d).sort((a, b) => a.createdAt - b.createdAt);
+  const left = T.kcal - t.kcal;
+  const meter = (v, max) => `<span class="meter"><i class="${v > max ? 'over' : ''}" style="width:${max ? pct(v, max) : 0}%"></i></span>`;
+  const week = []; for (let i = 6; i >= 0; i--) { const k = shiftDay(today(), -i); week.push({k, label: parseD(k).toLocaleDateString('en-GB', {weekday:'short'}), v: dayTotals(k).kcal}); }
+  const top = niceMax(Math.max(T.kcal * 1.1, ...week.map(w => w.v), 100));
+  const logged = week.filter(w => w.v > 0);
+  const avg = k => logged.length ? logged.reduce((a, w) => a + dayTotals(w.k)[k], 0) / logged.length : 0;
+  return `${pageHead('Macros', mlive ? 'Your targets and log are private to you' : 'Saved on this device', `<button class="circle-btn" data-act="meal-new" aria-label="Log food">${ic('plus')}</button>`)}
+  <div class="daynav"><button class="circle-btn" data-act="day" data-v="-1" aria-label="Previous day">${ic('left')}</button><b>${esc(dayLabel(d))}</b><button class="circle-btn" data-act="day" data-v="1" aria-label="Next day" ${d >= today() ? 'disabled' : ''}>${ic('right')}</button></div>
+  ${has ? `<section class="mday" aria-label="Calories and macros for ${esc(dayLabel(d))}">
+    <div><span class="lbl">${left >= 0 ? 'Calories left' : 'Over target by'}</span>
+    <div class="big" style="margin-top:6px">${n0(Math.abs(left))}<small>of ${n0(T.kcal)} kcal</small></div></div>
+    ${meter(t.kcal, T.kcal)}
+    <div class="mrows">${MACROS.map(([k, l]) => `<div><span class="k">${l}</span><b>${n0(t[k])}<small> / ${n0(T[k])} g</small></b>${meter(t[k], T[k])}</div>`).join('')}</div>
+  </section>`
+  : `<div class="empty"><b>Set your daily targets</b><span>Add a calorie goal and grams of protein, carbs and fat. Everything you log is counted against them.</span><button class="btn" data-act="targets">Set targets</button></div>
+    ${t.kcal ? `<div class="rowline"><span><b>Logged so far</b><span class="lbl">P ${n0(t.protein)} g · C ${n0(t.carbs)} g · F ${n0(t.fat)} g</span></span><span class="val">${n0(t.kcal)} kcal</span></div>` : ''}`}
+  <section class="sec">
+    <div class="sec-head"><h2>Food log</h2><button class="pill-btn" data-act="meal-new">${ic('plus')} Log food</button></div>
+    ${entries.length ? `<div class="wallet">${MEALS.map(([m, c]) => { const es = entries.filter(e => (e.meal || 'Snack') === m); if (!es.length) return '';
+      const kc = es.reduce((a, e) => a + num(e.kcal), 0);
+      return `<section class="w c-${c}"><div class="w-head"><span class="sqi">${ic('macros')}</span><span class="w-main"><span class="cat">${es.length} item${es.length === 1 ? '' : 's'}</span><span class="name">${m}</span></span><span class="amt">${n0(kc)}<small>kcal</small></span></div>
+        <div class="items">${es.map(e => `<button class="entry" data-act="meal-edit" data-id="${e.id}"><span class="nm">${esc(e.name)}<small>${e.servings ? `${esc(+num(e.servings).toFixed(2))} serving${num(e.servings) === 1 ? '' : 's'} · ` : ''}P ${n0(e.protein)} · C ${n0(e.carbs)} · F ${n0(e.fat)}</small></span><span class="kc">${n0(e.kcal)}</span></button>`).join('')}</div></section>`; }).join('')}</div>`
+    : `<div class="empty"><b>Nothing logged ${d === today() ? 'yet today' : 'this day'}</b><span>Log a serving of a recipe from your book, or add anything else you ate.</span><button class="btn" data-act="meal-new">Log food</button></div>`}
+  </section>
+  <section class="sec">
+    <div class="sec-head"><h2>Last 7 days</h2>${has ? `<button class="pill-btn" data-act="targets">Targets</button>` : ''}</div>
+    <section class="chart" aria-label="Calories per day for the last 7 days">
+      <div class="plot"><div class="grid"></div><div class="bars">${week.map(w => `<button class="bcol btn-col ${w.k === d ? 'max' : ''}" data-act="day-set" data-v="${w.k}" aria-label="${esc(dayLabel(w.k))}: ${n0(w.v)} kcal">${has ? `<span class="tgt" style="bottom:${T.kcal / top * 78}%"></span>` : ''}${w.v ? `<span class="v">${n0(w.v)}</span><span class="b" style="height:${Math.max(3, w.v / top * 78)}%"></span>` : ''}</button>`).join('')}</div></div>
+      <div class="blabels">${week.map(w => `<span>${esc(w.label)}</span>`).join('')}</div>
+    </section>
+    ${logged.length ? `<div class="rowline"><span><b>Daily average</b><span class="lbl">${logged.length} day${logged.length === 1 ? '' : 's'} logged · P ${n0(avg('protein'))} g · C ${n0(avg('carbs'))} g · F ${n0(avg('fat'))} g</span></span><span class="val">${n0(avg('kcal'))} kcal</span></div>` : ''}
+  </section>`;
 }
 
 const furnColor = f => { const c = colorOf(f.color, f.name); return c === 'silver' ? 'khaki' : c; };
@@ -748,7 +852,7 @@ function render() {
   if (a && a.id && view.contains(a)) keep = {id: a.id, v: a.value, s: a.selectionStart, e: a.selectionEnd};
   const y = window.scrollY;
   view.innerHTML = mode === 'loading' ? `${pageHead(esc(TABS.find(t=>t[0]===ui.tab)[1]), 'Loading your shared lists…')}`
-    : ({home: vHome, list: vList, recipes: vRecipes, nest: vNest, budget: vBudget})[ui.tab]();
+    : ({home: vHome, list: vList, recipes: vRecipes, macros: vMacros, nest: vNest, budget: vBudget})[ui.tab]();
   nav.innerHTML = TABS.map(([k, label]) => `<button data-go="${k}" aria-label="${label}" ${ui.tab===k ? 'aria-current="page"' : ''}><span>${ic(k)}</span></button>`).join('');
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.value = keep.v; el.focus(); try { el.setSelectionRange(keep.s, keep.e); } catch {} } }
   window.scrollTo(0, y);
@@ -831,8 +935,57 @@ function macroPanel(r) {
       <div class="grid2" style="margin-top:10px"><button class="btn ghost" data-act="macro-edit">Adjust numbers</button><button class="btn ghost" data-act="macro-calc" data-force="1" ${sample && !sampleOff ? '' : 'disabled'}>Recalculate</button></div>
     </details>
     ${stale && sample && !sampleOff ? `<button class="btn full" data-act="macro-calc">Update macros</button>` : ''}
+    ${stale ? '' : `<button class="btn full" data-act="meal-from-recipe">Log a serving</button>`}
     <p class="muted" style="margin:0;font-size:12px">Estimates from standard nutrition data, not lab values.</p>
   </section>`;
+}
+function targetsSheet() {
+  const T = S.mtargets || {};
+  const f = (id, name, label, v) => `<label>${label}<input class="field" id="${id}" name="${name}" inputmode="decimal" value="${v ? esc(v) : ''}"></label>`;
+  openSheet('Daily targets', `<form class="form" data-form="targets">
+    ${f('mt-kcal', 'kcal', 'Calories (kcal)', T.kcal)}
+    <button type="button" class="btn ghost" data-act="split">Split calories 30% protein · 40% carbs · 30% fat</button>
+    <div class="grid2">${f('mt-p', 'protein', 'Protein (g)', T.protein)}${f('mt-c', 'carbs', 'Carbs (g)', T.carbs)}</div>
+    ${f('mt-f', 'fat', 'Fat (g)', T.fat)}
+    <p class="muted" style="margin:0;font-size:13px" id="mt-sum"></p>
+    <button class="btn full" type="submit">Save targets</button></form>`);
+  targetsSum();
+}
+function targetsSum() {
+  const g = id => num(document.getElementById(id)?.value), el = document.getElementById('mt-sum'); if (!el) return;
+  const k = g('mt-p') * 4 + g('mt-c') * 4 + g('mt-f') * 9;
+  el.textContent = k ? `Those macros add up to about ${n0(k)} kcal.` : '';
+}
+function mealSheet(e) {
+  const isNew = !e.id;
+  const recs = S.recipes.filter(r => r.macros && realIngs(r).length).sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  const cur = e.meal || mealNow();
+  const nf = (id, name, label, v) => `<input class="field" id="${id}" name="${name}" inputmode="decimal" value="${v === '' || v == null ? '' : esc(+num(v).toFixed(1))}" aria-label="${label}">`;
+  const canEst = !!(sample && !sampleOff);
+  openSheet(isNew ? 'Log food' : 'Edit entry', `<form class="form" data-form="meal" ${isNew ? '' : `data-id="${e.id}"`}>
+    <label>Meal<span class="seg" role="group">${MEALS.map(([m]) => `<button type="button" data-act="pick-meal" data-v="${m}" aria-pressed="${m === cur}">${m}</button>`).join('')}</span><input type="hidden" name="meal" id="ml-meal" value="${esc(cur)}"></label>
+    ${recs.length ? `<label>From your recipe book<select class="field" id="ml-recipe" name="recipeId">${opt('', e.recipeId || '', 'Not a recipe')}${recs.map(r => opt(r.id, e.recipeId || '', r.title)).join('')}</select></label>` : ''}
+    <label id="ml-serv-wrap" ${e.recipeId ? '' : 'hidden'}>Servings<input class="field" id="ml-serv" name="servings" inputmode="decimal" value="${esc(e.servings || 1)}"></label>
+    <label>What you ate<input class="field" id="ml-name" name="name" required value="${esc(e.name || '')}" placeholder="e.g. Greek yoghurt with honey and walnuts"></label>
+    ${canEst ? `<div id="ml-est-wrap" ${e.recipeId ? 'hidden' : ''}><button type="button" class="btn ghost full" data-act="estimate" id="ml-est">Estimate with Claude</button></div>` : ''}
+    <div class="shot-msg" id="ml-msg" role="status">${esc(e.note || '')}</div>
+    <div><div class="medit muted" style="font-size:11.5px;text-align:center;margin-bottom:6px"><span>kcal</span><span>Protein g</span><span>Carbs g</span><span>Fat g</span></div>
+    <div class="medit">${nf('ml-kcal', 'kcal', 'kcal', e.kcal)}${nf('ml-protein', 'protein', 'Protein g', e.protein)}${nf('ml-carbs', 'carbs', 'Carbs g', e.carbs)}${nf('ml-fat', 'fat', 'Fat g', e.fat)}</div></div>
+    <input type="hidden" name="date" value="${esc(e.date || ui.day || today())}"><input type="hidden" name="note" id="ml-note" value="${esc(e.note || '')}">
+    <div class="${isNew ? '' : 'grid2'}">${isNew ? '' : `<button type="button" class="btn danger" data-act="meal-del">Delete</button>`}<button class="btn ${isNew ? 'full' : ''}" type="submit">${isNew ? 'Log it' : 'Save'}</button></div></form>`,
+    {meal: e, noFocus: !!e.recipeId || !isNew});
+  if (e.recipeId && isNew) mealFill();
+}
+// Fill the numbers from the chosen recipe: per serving times servings.
+function mealFill() {
+  const sel = document.getElementById('ml-recipe'), id = sel?.value, r = id && find('recipes', id);
+  document.getElementById('ml-serv-wrap').hidden = !r;
+  const est = document.getElementById('ml-est-wrap'); if (est) est.hidden = !!r;
+  if (!r) return;
+  const sv = num(document.getElementById('ml-serv').value) || 0, per = macroTotals(r).per;
+  const nm = document.getElementById('ml-name'); if (!nm.value || nm.dataset.auto === '1') { nm.value = r.title; nm.dataset.auto = '1'; }
+  for (const k of MK) document.getElementById('ml-' + k).value = k === 'kcal' ? Math.round(per[k] * sv) : +(per[k] * sv).toFixed(1);
+  document.getElementById('ml-note').value = ''; document.getElementById('ml-msg').textContent = '';
 }
 function macroEditSheet(r) {
   const items = r.macros?.items || [];
@@ -990,6 +1143,38 @@ document.addEventListener('click', async e => {
     case 'shots-read': shotsRead(); break;
     case 'macro-calc': { const r = sheetCtx?.recipe; if (r) computeMacros(r.id, !!b.dataset.force); break; }
     case 'metric': { const r = sheetCtx?.recipe; if (r) tidyRecipe(r.id); break; }
+    case 'meal-from-recipe': { const r = sheetCtx?.recipe; if (r) { ui.day = today(); mealSheet({recipeId: r.id, servings: 1}); } break; }
+    case 'meal-new': mealSheet({}); break;
+    case 'meal-edit': { const m = S.meals.find(x => x.id === id); if (m) mealSheet(m); break; }
+    case 'meal-del': {
+      if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; break; }
+      const mid = sheetCtx?.meal?.id; closeSheet(); if (mid) await delMeal(mid); break;
+    }
+    case 'pick-meal': { b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); document.getElementById('ml-meal').value = b.dataset.v; break; }
+    case 'day': { const n = shiftDay(ui.day || today(), +b.dataset.v); if (n <= today()) { ui.day = n; render(); } break; }
+    case 'day-set': ui.day = b.dataset.v; render(); break;
+    case 'targets': targetsSheet(); break;
+    case 'split': {
+      const k = num(document.getElementById('mt-kcal').value); if (!k) { toast('Enter calories first'); break; }
+      document.getElementById('mt-p').value = Math.round(k * .3 / 4); document.getElementById('mt-c').value = Math.round(k * .4 / 4); document.getElementById('mt-f').value = Math.round(k * .3 / 9);
+      targetsSum(); break;
+    }
+    case 'estimate': {
+      const nm = document.getElementById('ml-name'), msg = document.getElementById('ml-msg'), ctx = sheetCtx;
+      const text = nm.value.trim(); if (!text) { nm.focus(); toast('Describe what you ate first'); break; }
+      b.disabled = true; b.textContent = 'Estimating…'; msg.textContent = '';
+      try {
+        const out = await estimateFood(text);
+        if (sheetCtx !== ctx) break;
+        if (!out || typeof out !== 'object') throw {code: 'invalid_json'};
+        for (const k of MK) document.getElementById('ml-' + k).value = k === 'kcal' ? r0(out[k]) : +num(out[k]).toFixed(1);
+        if (out.name && String(out.name).trim()) nm.value = String(out.name).trim().slice(0, 80);
+        const note = out.assumed ? 'Assumed ' + String(out.assumed).slice(0, 120) : '';
+        msg.textContent = note; document.getElementById('ml-note').value = note;
+      } catch (err) { if (sheetCtx === ctx) msg.textContent = sampleErr(err); }
+      finally { if (sheetCtx === ctx) { b.disabled = false; b.textContent = 'Estimate with Claude'; } }
+      break;
+    }
     case 'macro-edit': { const r = sheetCtx?.recipe; if (r?.macros) macroEditSheet(r); break; }
     case 'ing': { const i = +b.dataset.i, sel = sheetCtx.sel; sel.has(i) ? sel.delete(i) : sel.add(i); const y = root.querySelector('.sheet').scrollTop; sheetCtx.draw(); root.querySelector('.sheet').scrollTop = y; break; }
     case 'ing-add': {
@@ -1020,6 +1205,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'rf-file') { addShots([...e.target.files]); e.target.value = ''; }
+  if (e.target.id === 'ml-recipe') mealFill();
 });
 document.addEventListener('paste', e => {
   if (!sheetCtx?.shots) return;
@@ -1028,6 +1214,9 @@ document.addEventListener('paste', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'recipe-search') { ui.rq = e.target.value; render(); }
+  if (e.target.id === 'ml-serv') mealFill();
+  if (e.target.id === 'ml-name') e.target.dataset.auto = '';
+  if (/^mt-[pcf]$/.test(e.target.id)) targetsSum();
 });
 document.addEventListener('submit', async e => {
   const f = e.target.closest('form[data-form]'); if (!f) return;
@@ -1072,6 +1261,18 @@ document.addEventListener('submit', async e => {
           ui.open = 'r-' + rid2; tidyRecipe(rid2);
         }
       }
+      break;
+    }
+    case 'targets': {
+      const t = {kcal: r0(fd.kcal), protein: r0(fd.protein), carbs: r0(fd.carbs), fat: r0(fd.fat)};
+      closeSheet(); await saveTargets(t); toast('Targets saved'); break;
+    }
+    case 'meal': {
+      const r = fd.recipeId ? find('recipes', fd.recipeId) : null;
+      const data = {date: fd.date || today(), meal: fd.meal || 'Snack', name: fd.name.trim(), recipeId: r ? r.id : null, servings: r ? (num(fd.servings) || 1) : null,
+        kcal: r0(fd.kcal), protein: +num(fd.protein).toFixed(1), carbs: +num(fd.carbs).toFixed(1), fat: +num(fd.fat).toFixed(1), note: r ? '' : (fd.note || '').slice(0, 140)};
+      closeSheet();
+      if (id) await updMeal(id, data); else { await addMeal(data); ui.day = data.date; if (ui.tab !== 'macros') { go('macros'); } toast(`${n0(data.kcal)} kcal logged to ${data.meal.toLowerCase()}`); }
       break;
     }
     case 'macros': {
@@ -1128,6 +1329,11 @@ async function boot() {
   let rT; const soon = () => { clearTimeout(rT); rT = setTimeout(() => { render(); refreshPeople(); }, 30); };
   const onErr = e => { if (e && (e.code === 'revoked' || e.code === 'not_granted' || e.code === 'capability_disabled')) { mode = 'loading'; db = null; goLocal(); } };
   for (const c of COLS) db.collection(c).onSnapshot(snap => { S[c] = snap.docs.map(x => ({id: x.id, ...x.data()})); got.add(c); ready(); soon(); }, onErr);
+  if (me) {
+    mlive = true;
+    mcol().onSnapshot(snap => { S.meals = snap.docs.filter(x => x.id !== 'targets').map(x => ({id: x.id, ...x.data()})).filter(x => x.date); soon(); }, () => {});
+    db.doc('data/users/' + me + '/targets').onSnapshot(snap => { S.mtargets = snap.exists ? {...snap.data()} : {}; soon(); }, () => {});
+  } else loadMealsLocal();
   db.doc('budget/settings').onSnapshot(snap => { S.settings = snap.exists ? {...snap.data()} : {}; got.add('settings'); ready(); soon(); }, onErr);
   refreshPeople();
 }
