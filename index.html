@@ -350,7 +350,7 @@ async function computeMacros(id, force = false) {
   // Keep numbers someone corrected by hand for lines that haven't changed.
   const kept = new Map(force ? [] : (r.macros?.items || []).filter(x => x.edited).map(x => [x.line.trim().toLowerCase(), x]));
   const ask = ings.map((line, i) => [i, line]).filter(([, l]) => !kept.has(l.trim().toLowerCase()));
-  const redrawSheet = () => { if (sheetCtx?.recipe?.id === id && sheetCtx.draw) { const fresh = find('recipes', id); if (fresh) { const y = root.querySelector('.sheet')?.scrollTop || 0; sheetCtx.recipe = fresh; sheetCtx.draw(); const sh = root.querySelector('.sheet'); if (sh) sh.scrollTop = y; } } };
+  const redrawSheet = () => redrawRecipe(id);
   calcing.add(id); render(); redrawSheet();
   try {
     let got = [];
@@ -358,7 +358,7 @@ async function computeMacros(id, force = false) {
       const prompt = `You are a nutrition calculator. Estimate calories and macros for each ingredient line of this recipe, for the full quantity written (the whole recipe, not per serving).
 Rules:
 - Use standard reference nutrition data (USDA FoodData Central style). Use the raw / as-bought form unless the line says it is cooked, fried, etc.
-- Convert US units (cups, tbsp, tsp, lb, oz) to grams yourself.
+- Convert any non-metric amounts to grams yourself.
 - "to taste" seasonings such as salt and pepper count as 0.
 - Cooking fats (oil, butter) count in full.
 - Dried herbs and spices in teaspoon amounts are tiny but still count.
@@ -391,10 +391,67 @@ Numbers are plain numbers (grams for protein/carbs/fat), no units, no ranges.`;
     calcing.delete(id); render(); redrawSheet();
   }
 }
+const METRIC_RULES = `Metric rules (apply to every quantity and temperature):
+- Solids and dry ingredients by weight in g (or kg from 1000 g), including spoon amounts of spices, herbs, flour, sugar, cheese and butter: "1 1/2 tsp garlic powder" becomes "4 g garlic powder", "2 tbsp unsalted butter" becomes "28 g unsalted butter", "2/3 cup Parmesan cheese, shredded" becomes "60 g Parmesan cheese, shredded", "1.5 lb chicken breast" becomes "680 g chicken breast".
+- Liquids (milk, cream, stock, water, oil, vinegar, sauces) by volume in ml (or l from 1000 ml): "1 1/4 cup heavy cream" becomes "300 ml heavy cream", "1 tbsp avocado oil" becomes "15 ml avocado oil".
+- No cups, tablespoons, teaspoons, ounces, pounds, pints or quarts may remain.
+- Round sensibly: under 10 g/ml to the nearest 1 (or 0.5 for very small amounts); 10 to 100 to the nearest 5; above 100 to the nearest 10 (meat and fish packs to the nearest 5).
+- Counts stay counts ("1 shallot", "6 garlic cloves"). "Salt and pepper to taste" and lines without an amount stay as they are.
+- Temperatures in °C (fan ovens included if stated), pan and dish sizes in cm.
+- Keep everything else in the line (ingredient name, preparation notes) word for word.`;
+// Spots cups, spoons, ounces, pounds, pints, quarts, inches and °F in ingredient lines and steps.
+const IMPERIAL = /(\bcups?\b|\btbsps?\b|\btablespoons?\b|\btsps?\b|\bteaspoons?\b|\boz\b|\bounces?\b|\blbs?\b|\bpounds?\b|\bpints?\b|\bquarts?\b|\bgallons?\b|\bsticks? of butter\b|\d\s*(?:inch(?:es)?|in\.|")(?=\s|$|\W)|\d\s*°\s*F\b|\d\s*F\b(?!\w)|\bfahrenheit\b)/i;
+const isImperial = r => [...(r.ingredients || []), ...(r.steps || [])].some(l => IMPERIAL.test(String(l)));
+const converting = new Set();
+async function convertMetric(id) {
+  const r = find('recipes', id);
+  if (!r || !sample || sampleOff || converting.has(id) || !isImperial(r)) return false;
+  const ings = r.ingredients || [], steps = r.steps || [];
+  const ask = [...ings.map((l, i) => ['i' + i, l]), ...steps.map((l, i) => ['s' + i, l])].filter(([k, l]) => !isHead(l) && IMPERIAL.test(l));
+  converting.add(id); render(); redrawRecipe(id);
+  try {
+    const prompt = `Convert these recipe lines to metric. Each line is labelled with an id; ids starting with "i" are ingredient lines, ids starting with "s" are method steps.
+${METRIC_RULES}
+Recipe: ${r.title}
+Lines:
+${ask.map(([k, l]) => `${k}: ${l}`).join('\n')}
+
+Reply with only a JSON object mapping each id to its converted line, e.g. {"i0":"680 g boneless skinless chicken breast","s2":"Bake at 200 °C for 20 minutes."}`;
+    const out = await sample.json(prompt, {cache: false});
+    if (!out || typeof out !== 'object' || Array.isArray(out)) throw {code: 'invalid_json'};
+    const pick = (k, old) => { const v = out[k]; return typeof v === 'string' && v.trim() ? v.replace(/^\s*[-•*]\s*/, '').trim() : old; };
+    const now = find('recipes', id);
+    // Only write if nobody changed the recipe while Claude was converting it.
+    if (!now || JSON.stringify(now.ingredients || []) !== JSON.stringify(ings) || JSON.stringify(now.steps || []) !== JSON.stringify(steps)) return false;
+    await upd('recipes', id, {ingredients: ings.map((l, i) => pick('i' + i, l)), steps: steps.map((l, i) => pick('s' + i, l))});
+    return true;
+  } catch (e) {
+    toast(sampleErr(e)); return false;
+  } finally {
+    converting.delete(id); render(); redrawRecipe(id);
+  }
+}
+function redrawRecipe(id) {
+  if (sheetCtx?.recipe?.id !== id || !sheetCtx.draw) return;
+  const fresh = find('recipes', id); if (!fresh) return;
+  const y = root.querySelector('.sheet')?.scrollTop || 0;
+  sheetCtx.recipe = fresh; sheetCtx.draw();
+  const sh = root.querySelector('.sheet'); if (sh) sh.scrollTop = y;
+}
+// Convert to metric if needed, then work out macros if they're missing or out of date.
+async function tidyRecipe(id) {
+  let r = find('recipes', id); if (!r || !sample || sampleOff) return;
+  if (isImperial(r)) {
+    const ok = await convertMetric(id);
+    if (ok) { const t0 = Date.now(); while (find('recipes', id) && isImperial(find('recipes', id)) && Date.now() - t0 < 5000) await new Promise(res => setTimeout(res, 150)); }
+  }
+  r = find('recipes', id);
+  if (r && realIngs(r).length && (!r.macros || macroStale(r))) await computeMacros(id);
+}
 async function readShots(files, existingTags) {
-  const prompt = `These ${files.length > 1 ? files.length + ' images are screenshots of ONE recipe, in order; they may overlap or be cut off between screenshots' : 'image is a screenshot of a recipe'} (for example a social media caption, a website or a cookbook page).
+  const prompt = `${files.length > 1 ? 'These ' + files.length + ' images are screenshots of ONE recipe, in order; they may overlap or be cut off between screenshots' : 'This image is a screenshot of a recipe'} (for example a social media caption, a website or a cookbook page).
 Extract the recipe. Rules:
-- "ingredients": one ingredient per string, exactly as written, keeping the original quantities and units. Drop leading dashes or bullets.
+- "ingredients": one ingredient per string, as written but with every amount converted to metric (see below). Drop leading dashes or bullets.
 - If the recipe groups its ingredients (e.g. "Chicken", "Garlic Parmesan sauce"), put the group name as its own string ending with a colon, right before that group's ingredients, e.g. "Garlic Parmesan sauce:". Leave out a lone heading like "Ingredients".
 - Overlapping screenshots repeat lines: list each ingredient only once.
 - "steps": the method, one step per string, if shown; otherwise [].
@@ -404,6 +461,8 @@ Extract the recipe. Rules:
 - "tag": one short category. Prefer one of these existing tags if it fits: ${existingTags.length ? existingTags.join(', ') : 'none yet'}. Otherwise e.g. "Dinner", "Lunch", "Breakfast", "Dessert".
 - "notes": a creator handle or source if visible, else "".
 - If the images contain no recipe, reply with {"title":"","ingredients":[]}.
+- "steps" use metric too: oven temperatures in °C, sizes in cm, amounts in g or ml.
+${METRIC_RULES}
 Reply with only JSON in this shape:
 {"title":"","serves":4,"servesGuessed":false,"minutes":null,"tag":"","ingredients":[""],"steps":[""],"notes":""}`;
   return sample.json(prompt, {images: files, cache: false});
@@ -595,7 +654,7 @@ function vRecipes() {
   ${list.length ? `<div class="wallet">${list.map(r => { const mt = r.macros ? macroTotals(r) : null, n = realIngs(r).length; return wcard({
       id: 'r-' + r.id, color: colorOf(r.color, r.title), icon: `<b style="font-size:22px;font-weight:800;letter-spacing:-.04em">${esc(((r.title||'').trim()[0]||'?').toUpperCase())}</b>`,
       cat: esc(r.tag || 'Recipe'), name: esc(r.title),
-      sub: [n ? `${n} ingredients` : '', r.time ? esc(r.time) + ' min' : '', calcing.has(r.id) ? 'working out macros…' : ''].filter(Boolean).join(' · '),
+      sub: [n ? `${n} ingredients` : '', r.time ? esc(r.time) + ' min' : '', converting.has(r.id) ? 'converting to metric…' : calcing.has(r.id) ? 'working out macros…' : ''].filter(Boolean).join(' · '),
       amt: mt ? `${r0(mt.per.kcal)} kcal` : (r.serves ? 'Serves ' + esc(r.serves) : ''), amtSub: mt ? 'per serving' : '',
       more: (mt ? kv('Per serving', `P ${r0(mt.per.protein)} g · C ${r0(mt.per.carbs)} g · F ${r0(mt.per.fat)} g`) : '')
         + kv('Time', r.time ? esc(r.time) + ' minutes' : '—') + kv('Serves', esc(r.serves || '—'), `<button class="opill" data-act="recipe-edit-id" data-id="${r.id}">Edit</button>`)
@@ -750,21 +809,23 @@ function limitsSheet() {
 }
 function macroPanel(r) {
   const n = realIngs(r).length; if (!n) return '';
+  if (converting.has(r.id)) return `<section class="macros"><div class="hd"><b>Converting to metric…</b><span class="muted" style="font-size:13px">Then the macros are worked out</span></div></section>`;
+  const imp = isImperial(r) && sample && !sampleOff ? `<section class="macros"><div class="hd"><b>Not metric yet</b></div><p class="muted" style="margin:0;font-size:13.5px">This recipe still uses cups, spoons, ounces or °F.</p><button class="btn full" data-act="metric">Convert to metric</button></section>` : '';
   if (calcing.has(r.id)) return `<section class="macros"><div class="hd"><b>Working out macros…</b><span class="muted" style="font-size:13px">Claude is reading ${n} ingredients</span></div></section>`;
-  if (!r.macros) return `<section class="macros"><div class="hd"><b>Macros</b></div>
+  if (!r.macros) return `${imp}<section class="macros"><div class="hd"><b>Macros</b></div>
     <p class="muted" style="margin:0;font-size:13.5px">${sample && !sampleOff ? 'Not worked out yet.' : 'Calories and macros are worked out by Claude, which isn’t available in this view.'}</p>
     ${sample && !sampleOff ? `<button class="btn full" data-act="macro-calc">Work out macros</button>` : ''}</section>`;
   const {total, per, n: serves} = macroTotals(r);
   const kc = Math.max(1, per.protein * 4 + per.carbs * 4 + per.fat * 9);
   const stale = macroStale(r);
-  return `<section class="macros" aria-label="Macros per serving">
+  return `${imp}<section class="macros" aria-label="Macros per serving">
     <div class="hd"><b>Per serving</b><span class="muted" style="font-size:13px">${serves > 1 ? `of ${serves} · ` : ''}${r0(total.kcal)} kcal in total</span></div>
     <div class="mgrid"><div><b>${r0(per.kcal)}</b><span>kcal</span></div>${MACROS.map(([k, l]) => `<div><b>${r0(per[k])}<small>g</small></b><span>${l}</span></div>`).join('')}</div>
     <div class="mbar" aria-hidden="true">${MACROS.map(([k,, c]) => `<i style="width:${(per[k] * (k === 'fat' ? 9 : 4) / kc * 100).toFixed(1)}%;background:${c}"></i>`).join('')}</div>
     ${stale ? `<p class="warn" style="margin:0;font-size:13px">The ingredients changed since these were worked out.</p>` : ''}
     <details><summary>Per ingredient, whole recipe</summary>
       ${(r.macros.items || []).map(it => `<div class="mrow"><span class="nm">${esc(it.line)}${it.note ? `<small>${esc(it.note)}</small>` : ''}${it.edited ? `<small>Adjusted by hand</small>` : ''}</span>
-        <span class="nums">${r0(it.kcal)} kcal<small>P ${r0(it.protein)} · C ${r0(it.carbs)} · F ${r0(it.fat)}</small></span></div>`).join('')}
+        <span class="nums">${r0(it.kcal)} kcal<small>${it.grams ? r0(it.grams) + ' g · ' : ''}P ${r0(it.protein)} · C ${r0(it.carbs)} · F ${r0(it.fat)}</small></span></div>`).join('')}
       <div class="grid2" style="margin-top:10px"><button class="btn ghost" data-act="macro-edit">Adjust numbers</button><button class="btn ghost" data-act="macro-calc" data-force="1" ${sample && !sampleOff ? '' : 'disabled'}>Recalculate</button></div>
     </details>
     ${stale && sample && !sampleOff ? `<button class="btn full" data-act="macro-calc">Update macros</button>` : ''}
@@ -810,7 +871,7 @@ function recipeSheet(r) {
     <label>Name<input class="field" id="rf-title" name="title" required value="${esc(r.title || '')}" placeholder="e.g. Sunday shakshuka"></label>
     <div class="grid2"><label>Minutes<input class="field" id="rf-time" name="time" inputmode="numeric" value="${esc(r.time || '')}"></label><label>Serves<input class="field" id="rf-serves" name="serves" inputmode="numeric" value="${esc(r.serves || '')}"></label></div>
     <label>Tag<input class="field" id="rf-tag" name="tag" value="${esc(r.tag || '')}" placeholder="Weeknight, Brunch, Date night…" list="rf-tags"><datalist id="rf-tags">${[...new Set(S.recipes.map(x => x.tag).filter(Boolean))].map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
-    <label>Ingredients, one per line<textarea class="field" id="rf-ing" name="ingredients" placeholder="2 tbsp olive oil&#10;1 onion&#10;6 eggs">${esc((r.ingredients||[]).join('\n'))}</textarea></label>
+    <label>Ingredients, one per line<textarea class="field" id="rf-ing" name="ingredients" placeholder="30 ml olive oil&#10;1 onion&#10;400 g chopped tomatoes">${esc((r.ingredients||[]).join('\n'))}</textarea></label>
     <label>Method, one step per line<textarea class="field" id="rf-steps" name="steps">${esc((r.steps||[]).join('\n'))}</textarea></label>
     <label>Notes<input class="field" id="rf-notes" name="notes" value="${esc(r.notes || '')}" placeholder="Where it’s from, tweaks you like"></label>
     <label>Card colour<span class="swatches">${COLORS.map(c => `<button type="button" class="sw c-${c}" data-act="pick-color" data-v="${c}" aria-label="${c}" aria-pressed="${(r.color || hashColor(r.title || 'x')) === c}"></button>`).join('')}</span><input type="hidden" name="color" id="rf-color" value="${esc(r.color || '')}"></label>
@@ -852,7 +913,7 @@ async function shotsRead() {
     const steps = (Array.isArray(out.steps) ? out.steps : []).map(s => String(s).trim()).filter(Boolean);
     if (steps.length) document.getElementById('rf-steps').value = steps.join('\n');
     const nIng = ings.filter(s => !isHead(s)).length;
-    msg.textContent = `Filled in ${nIng} ingredients${steps.length ? ` and ${steps.length} steps` : ''}. Check them over, then save. Macros are worked out when you save.`
+    msg.textContent = `Filled in ${nIng} ingredients${steps.length ? ` and ${steps.length} step${steps.length === 1 ? '' : 's'}` : ''}. Amounts are in metric. Check them over, then save; macros are worked out when you save.`
       + (out.servesGuessed && out.serves ? ` Servings weren’t shown, so Claude guessed ${r0(out.serves)}; change it if that’s wrong.` : '')
       + (ctx.shots.length === 1 && !steps.length ? ' If the list was cut off, add the next screenshot and read again.' : '');
   } catch (e) {
@@ -926,6 +987,7 @@ document.addEventListener('click', async e => {
     case 'shot-del': { const x = sheetCtx?.shots?.splice(+b.dataset.i, 1)[0]; if (x?.url) URL.revokeObjectURL(x.url); drawShots(); break; }
     case 'shots-read': shotsRead(); break;
     case 'macro-calc': { const r = sheetCtx?.recipe; if (r) computeMacros(r.id, !!b.dataset.force); break; }
+    case 'metric': { const r = sheetCtx?.recipe; if (r) tidyRecipe(r.id); break; }
     case 'macro-edit': { const r = sheetCtx?.recipe; if (r?.macros) macroEditSheet(r); break; }
     case 'ing': { const i = +b.dataset.i, sel = sheetCtx.sel; sel.has(i) ? sel.delete(i) : sel.add(i); const y = root.querySelector('.sheet').scrollTop; sheetCtx.draw(); root.querySelector('.sheet').scrollTop = y; break; }
     case 'ing-add': {
@@ -1004,8 +1066,8 @@ document.addEventListener('submit', async e => {
         const ready = () => { const r = find('recipes', rid2); return r && r.title === data.title && macroKey(r) === macroKey(data); };
         while (!ready() && Date.now() - t0 < 5000) await new Promise(res => setTimeout(res, 150));
         const r = find('recipes', rid2);
-        if (r && realIngs(r).length && (!r.macros || macroStale(r)) && sample && !sampleOff) {
-          ui.open = 'r-' + rid2; computeMacros(rid2);
+        if (r && realIngs(r).length && (!r.macros || macroStale(r) || isImperial(r)) && sample && !sampleOff) {
+          ui.open = 'r-' + rid2; tidyRecipe(rid2);
         }
       }
       break;
