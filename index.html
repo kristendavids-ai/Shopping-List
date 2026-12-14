@@ -1,6 +1,6 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Our Nest</title>
-<meta name="claude:search" content="A shared home app for a couple: a shopping list sorted by aisle, a recipe book, a furniture moodboard and a joint-account budget. Recipes can be read from screenshots, and each one gets its calories, protein, carbs and fat per serving worked out. A macro tracker sets daily calorie and macro targets and logs servings and other food by meal, with a 7-day chart. Cream background with colourful stacked wallet-style cards and a black pill navigation bar. Also a meal planner, macro tracker and household budget tool.">
+<meta name="claude:search" content="A shared home app for a couple: a shopping list sorted by aisle, a recipe book, a furniture moodboard and a joint-account budget. Recipes can be read from screenshots, and each one gets its calories, protein, carbs and fat per serving worked out. Packaged products can be saved from a screenshot of their nutrition label and used in recipes. A macro tracker sets daily calorie and macro targets and logs servings and other food by meal, with a 7-day chart. Cream background with colourful stacked wallet-style cards and a black pill navigation bar. Also a meal planner, macro tracker and household budget tool.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
 /* Layout: cream phone column; orange balance card with red circles; outlined tiles; colour cards overlap like a wallet and expand in place; black pill nav */
@@ -376,6 +376,7 @@ async function computeMacros(id, force = false) {
   // Keep numbers someone corrected by hand for lines that haven't changed.
   const kept = new Map(force ? [] : (r.macros?.items || []).filter(x => x.edited).map(x => [x.line.trim().toLowerCase(), x]));
   const ask = ings.map((line, i) => [i, line]).filter(([, l]) => !kept.has(l.trim().toLowerCase()));
+  const foods = S.foods.filter(f => f.per100 && num(f.per100.kcal));
   const redrawSheet = () => redrawRecipe(id);
   calcing.add(id); render(); redrawSheet();
   try {
@@ -391,12 +392,15 @@ Rules:
 - Branded seasonings: use the closest generic equivalent.
 - If a line has no quantity (e.g. "Fried French fries"), assume a sensible amount for a recipe serving ${num(r.serves) || 'about 4'} people, and state the amount you assumed in "note".
 - Otherwise "note" is "".
-Recipe: ${r.title}${r.serves ? ` (serves ${r.serves})` : ''}
+${foods.length ? `Saved products, with exact label values per 100 g:
+${foods.map((f, k) => `P${k}: ${foodName(f)}: ${num(f.per100.kcal)} kcal, protein ${num(f.per100.protein)} g, carbs ${num(f.per100.carbs)} g, fat ${num(f.per100.fat)} g`).join('\n')}
+If a line is clearly one of these products (the name may be shortened, e.g. "granola" for a saved granola), set "product" to its number (e.g. 0 for P0) and "grams" to the weight in the line; for spoons or cups estimate the weight from the product's density. Still fill in kcal and macros. For every other line "product" is null.
+` : ''}Recipe: ${r.title}${r.serves ? ` (serves ${r.serves})` : ''}
 Ingredient lines:
 ${ask.map(([i, l]) => `${i}: ${l}`).join('\n')}
 
 Reply with only a JSON array, one object per line above, in this exact shape:
-[{"i":0,"grams":680,"kcal":748,"protein":157,"carbs":0,"fat":8.2,"note":""}]
+[{"i":0,"grams":680,"kcal":748,"protein":157,"carbs":0,"fat":8.2,"note":"","product":null}]
 Numbers are plain numbers (grams for protein/carbs/fat), no units, no ranges.`;
       const res = await sample.json(prompt, {cache: false});
       if (!Array.isArray(res)) throw {code: 'invalid_json'};
@@ -406,6 +410,12 @@ Numbers are plain numbers (grams for protein/carbs/fat), no units, no ranges.`;
     const items = ings.map((line, i) => {
       const k = kept.get(line.trim().toLowerCase()); if (k) return {...k, line};
       const x = byI.get(i) || {};
+      // Saved product: use its label values exactly, scaled to the weight.
+      const f = x.product != null && Number.isInteger(Number(x.product)) ? foods[Number(x.product)] : null;
+      if (f && num(x.grams) > 0) {
+        const g = num(x.grams), sc = k => +(num(f.per100[k]) * g / 100).toFixed(1);
+        return {line, grams: r0(g), kcal: r0(num(f.per100.kcal) * g / 100), protein: sc('protein'), carbs: sc('carbs'), fat: sc('fat'), note: 'Exact values from the pack label', foodId: f.id};
+      }
       return {line, grams: x.grams == null ? null : r0(x.grams), kcal: r0(x.kcal), protein: +num(x.protein).toFixed(1), carbs: +num(x.carbs).toFixed(1), fat: +num(x.fat).toFixed(1), note: String(x.note || '').slice(0, 140)};
     });
     // Ingredients may have been edited while Claude was working: only save if they still match.
@@ -515,6 +525,17 @@ Reply with only JSON in this shape:
 {"name":"short tidy name","kcal":95,"protein":1.2,"carbs":25,"fat":0.3,"assumed":"1 medium banana (120 g)"}
 "assumed" says the portion you assumed, or "" if the amount was given.`, {cache: false});
 }
+const foodName = f => [f.brand, f.name].map(x => String(x || '').trim()).filter(Boolean).join(' ');
+async function readProductShots(files) {
+  return sample.json(`${files.length > 1 ? 'These ' + files.length + ' images are screenshots of ONE packaged food product (front of pack, ingredients, nutrition table), possibly from a shop or brand website' : 'This image shows a packaged food product'}.
+Extract:
+- "brand": the brand, as printed but in normal capitalisation (e.g. "Holie's").
+- "name": the product name without the brand, in sentence case (e.g. "Granola protein peanut butter").
+- "per100": nutrition per 100 g (or per 100 ml for drinks): kcal (not kJ), protein, carbs (total carbohydrates), fat, fibre, all in grams. If the label only gives values per serving, convert them to per 100 g using the serving size. If no nutrition values are visible, set "per100" to null.
+- "portion": the suggested serving size in grams if shown, else null.
+Reply with only JSON in this shape:
+{"brand":"","name":"","per100":{"kcal":0,"protein":0,"carbs":0,"fat":0,"fibre":0},"portion":null}`, {images: files, cache: false});
+}
 async function readShots(files, existingTags) {
   const prompt = `${files.length > 1 ? 'These ' + files.length + ' images are screenshots of ONE recipe, in order; they may overlap or be cut off between screenshots' : 'This image is a screenshot of a recipe'} (for example a social media caption, a website or a cookbook page).
 Extract the recipe. Rules:
@@ -536,8 +557,8 @@ Reply with only JSON in this shape:
 }
 
 /* ---------- state ---------- */
-const S = {shop:[], recipes:[], furniture:[], spend:[], settings:{}, meals:[], mtargets:{}};
-const COLS = ['shop','recipes','furniture','spend'];
+const S = {shop:[], recipes:[], foods:[], furniture:[], spend:[], settings:{}, meals:[], mtargets:{}};
+const COLS = ['shop','recipes','furniture','spend','foods'];
 let mode = 'loading', db = null, userApi = null, assets = null, me = null, people = {};
 const ui = { day:null, open:null, tab:'home', rtag:'All', rq:'', nestView:'board', room:'All', range:'week' };
 try { const h = location.hash.slice(1); if (TABS.some(t=>t[0]===h)) ui.tab = h; } catch {}
@@ -730,9 +751,25 @@ function vRecipes() {
         + `<button class="bpill" data-act="recipe-open" data-id="${r.id}">Open recipe</button>`
     }); }).join('')}</div>`
     : `<div class="empty"><b>No matches</b><span>Try another word or tag.</span></div>`}`
-  : `<div class="empty"><b>Your recipe book is empty</b><span>Save the dishes you both like, typed in or read from a screenshot. Each recipe gets its calories and macros worked out, and can send its ingredients to the shopping list in one tap.</span><button class="btn" data-act="recipe-new">Add a recipe</button></div>`}`;
+  : `<div class="empty"><b>Your recipe book is empty</b><span>Save the dishes you both like, typed in or read from a screenshot. Each recipe gets its calories and macros worked out, and can send its ingredients to the shopping list in one tap.</span><button class="btn" data-act="recipe-new">Add a recipe</button></div>`}
+  ${vProducts()}`;
 }
 
+function vProducts() {
+  const list = [...S.foods].sort((a, b) => foodName(a).localeCompare(foodName(b)));
+  return `<section class="sec">
+    <div class="sec-head"><h2>Products</h2><button class="pill-btn" data-act="food-new">${ic('plus')} Add</button></div>
+    ${list.length ? `<div class="wallet">${list.map(f => { const p = f.per100 || {}; return wcard({
+      id: 'f-' + f.id, color: colorOf(f.color, foodName(f)), icon: `<b style="font-size:22px;font-weight:800;letter-spacing:-.04em">${esc((foodName(f)[0] || '?').toUpperCase())}</b>`,
+      cat: esc(f.brand || 'Product'), name: esc(f.name || foodName(f)), sub: `P ${n0(p.protein)} · C ${n0(p.carbs)} · F ${n0(p.fat)} per 100 g`,
+      amt: `${n0(p.kcal)} kcal`, amtSub: 'per 100 g',
+      more: (f.portion ? kv('Portion', `${n0(f.portion)} g · ${n0(num(p.kcal) * num(f.portion) / 100)} kcal`) : '')
+        + kv('Fibre', p.fibre != null && p.fibre !== '' ? `${esc(+num(p.fibre).toFixed(1))} g per 100 g` : '—', `<button class="opill" data-act="food-edit" data-id="${f.id}">Edit</button>`)
+        + `<div class="grid2" style="margin-top:8px"><button class="bpill" style="margin:0" data-act="food-recipe" data-id="${f.id}">Use in a recipe</button><button class="bpill" style="margin:0" data-act="food-log" data-id="${f.id}">Log it</button></div>`
+    }); }).join('')}</div>`
+    : `<div class="empty"><b>No products yet</b><span>Save packaged foods like granola, protein bars or yoghurt from a screenshot of their nutrition label. Recipes that use them count the exact label values.</span><button class="btn" data-act="food-new">Add a product</button></div>`}
+  </section>`;
+}
 function vMacros() {
   if (!ui.day) ui.day = today();
   const d = ui.day, t = dayTotals(d), T = targets(), has = T.kcal > 0;
@@ -758,7 +795,7 @@ function vMacros() {
     ${entries.length ? `<div class="wallet">${MEALS.map(([m, c]) => { const es = entries.filter(e => (e.meal || 'Snack') === m); if (!es.length) return '';
       const kc = es.reduce((a, e) => a + num(e.kcal), 0);
       return `<section class="w c-${c}"><div class="w-head"><span class="sqi">${ic('macros')}</span><span class="w-main"><span class="cat">${es.length} item${es.length === 1 ? '' : 's'}</span><span class="name">${m}</span></span><span class="amt">${n0(kc)}<small>kcal</small></span></div>
-        <div class="items">${es.map(e => `<button class="entry" data-act="meal-edit" data-id="${e.id}"><span class="nm">${esc(e.name)}<small>${e.servings ? `${esc(+num(e.servings).toFixed(2))} serving${num(e.servings) === 1 ? '' : 's'} · ` : ''}P ${n0(e.protein)} · C ${n0(e.carbs)} · F ${n0(e.fat)}</small></span><span class="kc">${n0(e.kcal)}</span></button>`).join('')}</div></section>`; }).join('')}</div>`
+        <div class="items">${es.map(e => `<button class="entry" data-act="meal-edit" data-id="${e.id}"><span class="nm">${esc(e.name)}<small>${e.servings ? `${esc(+num(e.servings).toFixed(2))} serving${num(e.servings) === 1 ? '' : 's'} · ` : e.grams ? `${n0(e.grams)} g · ` : ''}P ${n0(e.protein)} · C ${n0(e.carbs)} · F ${n0(e.fat)}</small></span><span class="kc">${n0(e.kcal)}</span></button>`).join('')}</div></section>`; }).join('')}</div>`
     : `<div class="empty"><b>Nothing logged ${d === today() ? 'yet today' : 'this day'}</b><span>Log a serving of a recipe from your book, or add anything else you ate.</span><button class="btn" data-act="meal-new">Log food</button></div>`}
   </section>
   <section class="sec">
@@ -939,6 +976,47 @@ function macroPanel(r) {
     <p class="muted" style="margin:0;font-size:12px">Estimates from standard nutrition data, not lab values.</p>
   </section>`;
 }
+function foodSheet(f) {
+  f = f || {}; const p = f.per100 || {};
+  const canShot = !!(sample && sampleCaps?.images && !sampleOff);
+  const nf = (id, name, label, v) => `<label>${label}<input class="field" id="${id}" name="${name}" inputmode="decimal" value="${v === '' || v == null ? '' : esc(+num(v).toFixed(1))}"></label>`;
+  openSheet(f.id ? 'Edit product' : 'New product', `<form class="form" data-form="food" ${f.id ? `data-id="${f.id}"` : ''}>
+    ${canShot ? `<div class="shots" id="rf-shots">
+      <b>${f.id ? 'Refill from screenshots' : 'Add from screenshots'}</b>
+      <p>Pick or paste screenshots of the pack or shop page, including the nutrition table. Claude reads the values per 100 g.</p>
+      <div class="thumbs" id="rf-thumbs"></div>
+      <div class="grid2"><span class="btn ghost pick">Choose images<input type="file" id="rf-file" accept="${esc(sampleCaps.images.mediaTypes.join(','))}" multiple aria-label="Choose screenshots"></span>
+      <button type="button" class="btn" id="rf-read" data-act="shots-read" disabled>Read</button></div>
+      <div class="shot-msg" id="rf-shot-msg" role="status"></div>
+    </div>` : ''}
+    <div class="grid2"><label>Brand<input class="field" id="fp-brand" name="brand" value="${esc(f.brand || '')}" placeholder="e.g. Holie's"></label>
+    <label>Product<input class="field" id="fp-name" name="name" required value="${esc(f.name || '')}" placeholder="e.g. Protein granola"></label></div>
+    <b style="font-size:15px">Per 100 g</b>
+    <div class="grid2">${nf('fp-kcal', 'kcal', 'Calories (kcal)', p.kcal)}${nf('fp-protein', 'protein', 'Protein (g)', p.protein)}</div>
+    <div class="grid2">${nf('fp-carbs', 'carbs', 'Carbs (g)', p.carbs)}${nf('fp-fat', 'fat', 'Fat (g)', p.fat)}</div>
+    <div class="grid2">${nf('fp-fibre', 'fibre', 'Fibre (g)', p.fibre)}${nf('fp-portion', 'portion', 'Usual portion (g)', f.portion)}</div>
+    <div class="${f.id ? 'grid2' : ''}">${f.id ? delBtn('foods') : ''}<button class="btn ${f.id ? '' : 'full'}" type="submit">${f.id ? 'Save' : 'Save product'}</button></div></form>`,
+    {col: 'foods', id: f.id, shots: [], kind: 'food', noFocus: canShot && !f.id});
+}
+async function foodShotsRead(ctx) {
+  const b = document.getElementById('rf-read'), msg = document.getElementById('rf-shot-msg');
+  ctx.reading = true; b.disabled = true; b.textContent = 'Reading…'; msg.textContent = 'Claude is reading the label. This takes up to a minute.';
+  try {
+    const out = await readProductShots(ctx.shots.map(x => x.file));
+    if (sheetCtx !== ctx) return;
+    const set = (id, v) => { const el = document.getElementById(id); if (el && v != null && String(v).trim() !== '') el.value = typeof v === 'number' ? String(+v.toFixed(1)) : String(v).trim(); };
+    set('fp-brand', out?.brand); set('fp-name', out?.name);
+    const p = out?.per100;
+    if (!p || !num(p.kcal)) { msg.textContent = 'No nutrition table found. Add a screenshot that shows the values per 100 g, or type them in.'; return; }
+    for (const k of ['kcal', 'protein', 'carbs', 'fat', 'fibre']) set('fp-' + k, p[k] == null ? null : num(p[k]));
+    if (out.portion) set('fp-portion', num(out.portion));
+    msg.textContent = 'Filled in from the label. Check the numbers, then save.';
+  } catch (e) {
+    if (sheetCtx === ctx) msg.textContent = sampleErr(e);
+  } finally {
+    ctx.reading = false; if (sheetCtx === ctx) drawShots();
+  }
+}
 function targetsSheet() {
   const T = S.mtargets || {};
   const f = (id, name, label, v) => `<label>${label}<input class="field" id="${id}" name="${name}" inputmode="decimal" value="${v ? esc(v) : ''}"></label>`;
@@ -960,31 +1038,38 @@ function mealSheet(e) {
   const isNew = !e.id;
   const recs = S.recipes.filter(r => r.macros && realIngs(r).length).sort((a, b) => String(a.title).localeCompare(String(b.title)));
   const cur = e.meal || mealNow();
+  const foods = S.foods.filter(f => f.per100 && num(f.per100.kcal)).sort((a, b) => foodName(a).localeCompare(foodName(b)));
+  const src = e.recipeId ? 'r:' + e.recipeId : e.foodId ? 'f:' + e.foodId : '';
   const nf = (id, name, label, v) => `<input class="field" id="${id}" name="${name}" inputmode="decimal" value="${v === '' || v == null ? '' : esc(+num(v).toFixed(1))}" aria-label="${label}">`;
   const canEst = !!(sample && !sampleOff);
   openSheet(isNew ? 'Log food' : 'Edit entry', `<form class="form" data-form="meal" ${isNew ? '' : `data-id="${e.id}"`}>
     <label>Meal<span class="seg" role="group">${MEALS.map(([m]) => `<button type="button" data-act="pick-meal" data-v="${m}" aria-pressed="${m === cur}">${m}</button>`).join('')}</span><input type="hidden" name="meal" id="ml-meal" value="${esc(cur)}"></label>
-    ${recs.length ? `<label>From your recipe book<select class="field" id="ml-recipe" name="recipeId">${opt('', e.recipeId || '', 'Not a recipe')}${recs.map(r => opt(r.id, e.recipeId || '', r.title)).join('')}</select></label>` : ''}
+    ${recs.length || foods.length ? `<label>From your recipes or products<select class="field" id="ml-recipe" name="src">${opt('', src, 'Something else')}${recs.length ? `<optgroup label="Recipes">${recs.map(r => opt('r:' + r.id, src, r.title)).join('')}</optgroup>` : ''}${foods.length ? `<optgroup label="Products">${foods.map(f => opt('f:' + f.id, src, foodName(f))).join('')}</optgroup>` : ''}</select></label>` : ''}
+    <label id="ml-g-wrap" ${e.foodId ? '' : 'hidden'}>Amount (g)<input class="field" id="ml-g" name="grams" inputmode="decimal" value="${esc(e.grams || 45)}"></label>
     <label id="ml-serv-wrap" ${e.recipeId ? '' : 'hidden'}>Servings<input class="field" id="ml-serv" name="servings" inputmode="decimal" value="${esc(e.servings || 1)}"></label>
     <label>What you ate<input class="field" id="ml-name" name="name" required value="${esc(e.name || '')}" placeholder="e.g. Greek yoghurt with honey and walnuts"></label>
-    ${canEst ? `<div id="ml-est-wrap" ${e.recipeId ? 'hidden' : ''}><button type="button" class="btn ghost full" data-act="estimate" id="ml-est">Estimate with Claude</button></div>` : ''}
+    ${canEst ? `<div id="ml-est-wrap" ${e.recipeId || e.foodId ? 'hidden' : ''}><button type="button" class="btn ghost full" data-act="estimate" id="ml-est">Estimate with Claude</button></div>` : ''}
     <div class="shot-msg" id="ml-msg" role="status">${esc(e.note || '')}</div>
     <div><div class="medit muted" style="font-size:11.5px;text-align:center;margin-bottom:6px"><span>kcal</span><span>Protein g</span><span>Carbs g</span><span>Fat g</span></div>
     <div class="medit">${nf('ml-kcal', 'kcal', 'kcal', e.kcal)}${nf('ml-protein', 'protein', 'Protein g', e.protein)}${nf('ml-carbs', 'carbs', 'Carbs g', e.carbs)}${nf('ml-fat', 'fat', 'Fat g', e.fat)}</div></div>
     <input type="hidden" name="date" value="${esc(e.date || ui.day || today())}"><input type="hidden" name="note" id="ml-note" value="${esc(e.note || '')}">
     <div class="${isNew ? '' : 'grid2'}">${isNew ? '' : `<button type="button" class="btn danger" data-act="meal-del">Delete</button>`}<button class="btn ${isNew ? 'full' : ''}" type="submit">${isNew ? 'Log it' : 'Save'}</button></div></form>`,
-    {meal: e, noFocus: !!e.recipeId || !isNew});
-  if (e.recipeId && isNew) mealFill();
+    {meal: e, noFocus: !!(e.recipeId || e.foodId) || !isNew});
+  if ((e.recipeId || e.foodId) && isNew) mealFill();
 }
-// Fill the numbers from the chosen recipe: per serving times servings.
+// Fill the numbers from the chosen recipe (per serving x servings) or product (per 100 g x grams).
 function mealFill() {
-  const sel = document.getElementById('ml-recipe'), id = sel?.value, r = id && find('recipes', id);
-  document.getElementById('ml-serv-wrap').hidden = !r;
-  const est = document.getElementById('ml-est-wrap'); if (est) est.hidden = !!r;
-  if (!r) return;
-  const sv = num(document.getElementById('ml-serv').value) || 0, per = macroTotals(r).per;
-  const nm = document.getElementById('ml-name'); if (!nm.value || nm.dataset.auto === '1') { nm.value = r.title; nm.dataset.auto = '1'; }
-  for (const k of MK) document.getElementById('ml-' + k).value = k === 'kcal' ? Math.round(per[k] * sv) : +(per[k] * sv).toFixed(1);
+  const v = document.getElementById('ml-recipe')?.value || '';
+  const r = v.startsWith('r:') ? find('recipes', v.slice(2)) : null, f = v.startsWith('f:') ? find('foods', v.slice(2)) : null;
+  document.getElementById('ml-serv-wrap').hidden = !r; document.getElementById('ml-g-wrap').hidden = !f;
+  const est = document.getElementById('ml-est-wrap'); if (est) est.hidden = !!(r || f);
+  if (!r && !f) return;
+  const gEl = document.getElementById('ml-g');
+  if (f && gEl.dataset.init !== f.id) { gEl.dataset.init = f.id; if (f.portion && !sheetCtx?.meal?.grams) gEl.value = r0(f.portion); }
+  const mult = r ? (num(document.getElementById('ml-serv').value) || 0) : (num(gEl.value) || 0) / 100;
+  const per = r ? macroTotals(r).per : f.per100, title = r ? r.title : foodName(f);
+  const nm = document.getElementById('ml-name'); if (!nm.value || nm.dataset.auto === '1') { nm.value = title; nm.dataset.auto = '1'; }
+  for (const k of MK) document.getElementById('ml-' + k).value = k === 'kcal' ? Math.round(num(per[k]) * mult) : +(num(per[k]) * mult).toFixed(1);
   document.getElementById('ml-note').value = ''; document.getElementById('ml-msg').textContent = '';
 }
 function macroEditSheet(r) {
@@ -1026,6 +1111,7 @@ function recipeSheet(r) {
     <label>Name<input class="field" id="rf-title" name="title" required value="${esc(r.title || '')}" placeholder="e.g. Sunday shakshuka"></label>
     <div class="grid2"><label>Minutes<input class="field" id="rf-time" name="time" inputmode="numeric" value="${esc(r.time || '')}"></label><label>Serves<input class="field" id="rf-serves" name="serves" inputmode="numeric" value="${esc(r.serves || '')}"></label></div>
     <label>Tag<input class="field" id="rf-tag" name="tag" value="${esc(r.tag || '')}" placeholder="Weeknight, Brunch, Date night…" list="rf-tags"><datalist id="rf-tags">${[...new Set(S.recipes.map(x => x.tag).filter(Boolean))].map(t => `<option value="${esc(t)}">`).join('')}</datalist></label>
+    ${S.foods.length ? `<p class="muted" style="margin:0;font-size:12.5px">Your products are counted with their label values when a line names them: ${esc(S.foods.map(foodName).join(', '))}.</p>` : ''}
     <label>Ingredients, one per line<textarea class="field" id="rf-ing" name="ingredients" placeholder="2 tbsp olive oil&#10;1 onion&#10;400 g chopped tomatoes">${esc((r.ingredients||[]).join('\n'))}</textarea></label>
     <label>Method, one step per line<textarea class="field" id="rf-steps" name="steps">${esc((r.steps||[]).join('\n'))}</textarea></label>
     <label>Notes<input class="field" id="rf-notes" name="notes" value="${esc(r.notes || '')}" placeholder="Where it’s from, tweaks you like"></label>
@@ -1053,6 +1139,7 @@ function addShots(files) {
 }
 async function shotsRead() {
   const ctx = sheetCtx; if (!ctx?.shots?.length || ctx.reading) return;
+  if (ctx.kind === 'food') return foodShotsRead(ctx);
   const b = document.getElementById('rf-read'), msg = document.getElementById('rf-shot-msg');
   ctx.reading = true; b.disabled = true; b.textContent = 'Reading…'; msg.textContent = 'Claude is reading your screenshots. This takes up to a minute.';
   try {
@@ -1060,7 +1147,7 @@ async function shotsRead() {
     const out = await readShots(ctx.shots.map(s => s.file), tags);
     if (sheetCtx !== ctx) return;
     const ings = (Array.isArray(out?.ingredients) ? out.ingredients : []).map(s => String(s).replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean);
-    if (!ings.length) { msg.textContent = 'No recipe found in those images. Try a screenshot that shows the ingredient list.'; return; }
+    if (!ings.length) { msg.textContent = 'No recipe found in those images. Try a screenshot that shows the ingredient list. For a packaged product, add it under Products instead.'; return; }
     const set = (id, v) => { const el = document.getElementById(id); if (el && v != null && String(v).trim() !== '') el.value = String(v); };
     set('rf-title', out.title); set('rf-time', out.minutes ? r0(out.minutes) : ''); set('rf-serves', out.serves ? r0(out.serves) : '');
     set('rf-tag', out.tag); set('rf-notes', out.notes);
@@ -1145,6 +1232,15 @@ document.addEventListener('click', async e => {
     case 'metric': { const r = sheetCtx?.recipe; if (r) tidyRecipe(r.id); break; }
     case 'meal-from-recipe': { const r = sheetCtx?.recipe; if (r) { ui.day = today(); mealSheet({recipeId: r.id, servings: 1}); } break; }
     case 'meal-new': mealSheet({}); break;
+    case 'food-new': foodSheet(); break;
+    case 'food-edit': { const f = find('foods', id); if (f) foodSheet(f); break; }
+    case 'food-log': { const f = find('foods', id); if (f) { ui.day = today(); mealSheet({foodId: f.id, grams: f.portion || 45}); } break; }
+    case 'food-recipe': {
+      const f = find('foods', id); if (!f) break;
+      recipeSheet({title: '', serves: '1', tag: 'Breakfast', ingredients: [`${r0(f.portion || 45)} g ${foodName(f)}`]});
+      setTimeout(() => { const t = document.getElementById('rf-ing'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }, 80);
+      break;
+    }
     case 'meal-edit': { const m = S.meals.find(x => x.id === id); if (m) mealSheet(m); break; }
     case 'meal-del': {
       if (!b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Tap again to delete'; break; }
@@ -1214,7 +1310,7 @@ document.addEventListener('paste', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'recipe-search') { ui.rq = e.target.value; render(); }
-  if (e.target.id === 'ml-serv') mealFill();
+  if (e.target.id === 'ml-serv' || e.target.id === 'ml-g') mealFill();
   if (e.target.id === 'ml-name') e.target.dataset.auto = '';
   if (/^mt-[pcf]$/.test(e.target.id)) targetsSum();
 });
@@ -1263,14 +1359,28 @@ document.addEventListener('submit', async e => {
       }
       break;
     }
+    case 'food': {
+      const per100 = {kcal: r0(fd.kcal), protein: +num(fd.protein).toFixed(1), carbs: +num(fd.carbs).toFixed(1), fat: +num(fd.fat).toFixed(1), fibre: fd.fibre === '' ? null : +num(fd.fibre).toFixed(1)};
+      const data = {brand: fd.brand.trim(), name: fd.name.trim(), per100, portion: fd.portion ? r0(fd.portion) : null};
+      closeSheet();
+      if (id) {
+        await upd('foods', id, data);
+        // Recipes that use this product need their macros refreshed with the new label values.
+        const users = S.recipes.filter(r => (r.macros?.items || []).some(it => it.foodId === id));
+        for (const r of users) await upd('recipes', r.id, {macros: {...r.macros, key: ''}});
+        if (users.length) toast(`Saved. ${users.length} recipe${users.length === 1 ? '' : 's'} using it can update their macros.`);
+      } else { await add('foods', {...data, color: hashColor(data.name)}); toast('Product saved'); }
+      break;
+    }
     case 'targets': {
       const t = {kcal: r0(fd.kcal), protein: r0(fd.protein), carbs: r0(fd.carbs), fat: r0(fd.fat)};
       closeSheet(); await saveTargets(t); toast('Targets saved'); break;
     }
     case 'meal': {
-      const r = fd.recipeId ? find('recipes', fd.recipeId) : null;
+      const src = fd.src || '', r = src.startsWith('r:') ? find('recipes', src.slice(2)) : null, fo = src.startsWith('f:') ? find('foods', src.slice(2)) : null;
       const data = {date: fd.date || today(), meal: fd.meal || 'Snack', name: fd.name.trim(), recipeId: r ? r.id : null, servings: r ? (num(fd.servings) || 1) : null,
-        kcal: r0(fd.kcal), protein: +num(fd.protein).toFixed(1), carbs: +num(fd.carbs).toFixed(1), fat: +num(fd.fat).toFixed(1), note: r ? '' : (fd.note || '').slice(0, 140)};
+        foodId: fo ? fo.id : null, grams: fo ? r0(fd.grams) : null,
+        kcal: r0(fd.kcal), protein: +num(fd.protein).toFixed(1), carbs: +num(fd.carbs).toFixed(1), fat: +num(fd.fat).toFixed(1), note: r || fo ? '' : (fd.note || '').slice(0, 140)};
       closeSheet();
       if (id) await updMeal(id, data); else { await addMeal(data); ui.day = data.date; if (ui.tab !== 'macros') { go('macros'); } toast(`${n0(data.kcal)} kcal logged to ${data.meal.toLowerCase()}`); }
       break;
